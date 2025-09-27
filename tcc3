@@ -1,0 +1,116 @@
+
+DROP TABLE IF EXISTS StudentEnrollments;
+
+CREATE TABLE StudentEnrollments (
+    student_id INT PRIMARY KEY,
+    student_name VARCHAR(100) NOT NULL,
+    course_id VARCHAR(10) NOT NULL,
+    enrollment_date DATE NOT NULL
+);
+
+-- Insert sample data
+INSERT INTO StudentEnrollments (student_id, student_name, course_id, enrollment_date)
+VALUES
+(1, 'Ashish', 'CSE101', '2024-06-01'),
+(2, 'Smaran', 'CSE102', '2024-06-01'),
+(3, 'Vaibhav', 'CSE103', '2024-06-01');
+
+
+
+-- USER SESSION 1 (Transaction A)
+-- --------------------------------
+-- Start transaction and lock student 1
+START TRANSACTION;
+UPDATE StudentEnrollments
+SET enrollment_date = '2024-06-15'
+WHERE student_id = 1;
+-- Keep transaction open (simulate delay with SLEEP or pause in client)
+
+-- USER SESSION 2 (Transaction B, separate connection)
+-- --------------------------------
+START TRANSACTION;
+-- Lock student 2 first
+UPDATE StudentEnrollments
+SET enrollment_date = '2024-06-20'
+WHERE student_id = 2;
+
+-- Now try to update student 1 (blocked by Transaction A, may cause deadlock)
+UPDATE StudentEnrollments
+SET enrollment_date = '2024-06-25'
+WHERE student_id = 1;
+
+-- Commit surviving transaction after deadlock resolution
+COMMIT;
+
+-- Verify final state
+SELECT * FROM StudentEnrollments;
+
+
+
+-- USER SESSION 1 (Reader)
+-- --------------------------------
+SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+START TRANSACTION;
+
+-- Read snapshot
+SELECT enrollment_date
+FROM StudentEnrollments
+WHERE student_id = 1;
+-- Output: 2024-06-01
+
+-- USER SESSION 2 (Writer)
+-- --------------------------------
+START TRANSACTION;
+UPDATE StudentEnrollments
+SET enrollment_date = '2024-07-10'
+WHERE student_id = 1;
+COMMIT;
+
+-- USER SESSION 1 continues
+SELECT enrollment_date
+FROM StudentEnrollments
+WHERE student_id = 1;
+-- Still sees 2024-06-01 (consistent snapshot)
+COMMIT;
+
+-- After commit, new transactions see 2024-07-10
+
+
+
+-- Scenario 1: Traditional Locking (SELECT FOR UPDATE)
+-- USER A
+START TRANSACTION;
+SELECT * FROM StudentEnrollments
+WHERE student_id = 1
+FOR UPDATE;  -- locks row
+
+-- USER B (concurrent session)
+START TRANSACTION;
+SELECT * FROM StudentEnrollments
+WHERE student_id = 1
+FOR UPDATE;  -- BLOCKED until User A commits
+
+-- Commit User A to release lock
+COMMIT;
+
+-- Scenario 2: MVCC (Repeatable Read / Snapshot Isolation)
+-- USER A
+SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+START TRANSACTION;
+SELECT enrollment_date FROM StudentEnrollments WHERE student_id = 1;
+-- sees 2024-07-10
+
+-- USER B updates same row concurrently
+START TRANSACTION;
+UPDATE StudentEnrollments
+SET enrollment_date = '2024-08-01'
+WHERE student_id = 1;
+COMMIT;
+
+-- USER A reads again in same transaction
+SELECT enrollment_date FROM StudentEnrollments WHERE student_id = 1;
+-- still sees 2024-07-10 (snapshot)
+COMMIT;
+
+-- Final table state
+SELECT * FROM StudentEnrollments;
